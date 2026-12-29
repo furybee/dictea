@@ -38,7 +38,7 @@ reqwest = { version = "0.12", features = ["json", "multipart", "stream"] }
 futures-util = "0.3"
 
 # STT local NVIDIA Parakeet (ONNX Runtime)
-parakeet-rs = "0.3.7"
+parakeet-rs = "0.5.0"
 
 # Detection de langue : le modele on-device doit se voir nommer la langue,
 # et sa sortie doit etre verifiee

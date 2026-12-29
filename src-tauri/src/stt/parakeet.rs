@@ -5,11 +5,12 @@
 //! Like the API engines: accumulates all audio, transcribes on flush (stop).
 
 use super::engine::{Language, SttEngine, SttError, SttEvent};
-use parakeet_rs::{ParakeetTDT, Transcriber};
+use parakeet_rs::ort::{self, environment::Environment};
+use parakeet_rs::{ExecutionConfig, ParakeetTDT, Transcriber};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Files required in the model directory (parakeet-rs expects these exact names)
 pub const REQUIRED_FILES: [&str; 3] = [
@@ -21,6 +22,24 @@ pub const REQUIRED_FILES: [&str; 3] = [
 /// Check that all model files are present in the directory
 pub fn is_model_downloaded(dir: &Path) -> bool {
     REQUIRED_FILES.iter().all(|f| dir.join(f).is_file())
+}
+
+/// The ONNX Runtime environment, shared by every model load.
+///
+/// ort builds it once per process and refuses a second time, even after the
+/// first one is dropped. The engine is recreated whenever the user switches
+/// back to Parakeet, so the environment has to outlive it.
+fn ort_environment() -> Result<Environment, String> {
+    static ENVIRONMENT: OnceLock<Result<Environment, String>> = OnceLock::new();
+    ENVIRONMENT
+        .get_or_init(|| ort::init().build().map_err(|e| e.to_string()))
+        .clone()
+}
+
+/// Load the model from its directory, on the CPU
+fn load_model(dir: &Path) -> Result<ParakeetTDT, String> {
+    let config = ExecutionConfig::new().with_environment(ort_environment()?);
+    ParakeetTDT::from_pretrained(dir, Some(config)).map_err(|e| e.to_string())
 }
 
 /// Local STT engine based on NVIDIA Parakeet TDT
@@ -166,7 +185,7 @@ impl SttEngine for ParakeetEngine {
         let dir_owned = dir.to_path_buf();
         std::thread::spawn(move || {
             let start = std::time::Instant::now();
-            match ParakeetTDT::from_pretrained(&dir_owned, None) {
+            match load_model(&dir_owned) {
                 Ok(parakeet) => {
                     if let Ok(mut guard) = model_clone.lock() {
                         *guard = Some(parakeet);
@@ -243,5 +262,50 @@ impl SttEngine for ParakeetEngine {
 
     fn is_ready(&self) -> bool {
         !self.load_failed.load(Ordering::SeqCst)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs the real model when DICTEA_PARAKEET_MODEL points at its directory,
+    /// and is skipped otherwise (it weighs 670 MB).
+    ///
+    /// ONNX Runtime comes as a prebuilt binary, so compiling proves nothing
+    /// about an upgrade: only a transcription does.
+    ///
+    /// Generate the fixture with:
+    ///   say -v Thomas -o /tmp/g.aiff "Bonjour, ceci est un test"
+    ///   afconvert -f WAVE -d LEI16@16000 -c 1 /tmp/g.aiff /tmp/g.wav
+    #[test]
+    fn transcribes_a_wav_with_the_real_model() {
+        let Ok(model_dir) = std::env::var("DICTEA_PARAKEET_MODEL") else {
+            eprintln!("DICTEA_PARAKEET_MODEL not set, skipping");
+            return;
+        };
+        let wav_path =
+            std::env::var("DICTEA_TEST_WAV").unwrap_or_else(|_| "/tmp/g.wav".to_string());
+        let mut reader = hound::WavReader::open(&wav_path).expect("fixture should open");
+        let samples: Vec<f32> = reader
+            .samples::<i16>()
+            .filter_map(Result::ok)
+            .map(|s| s as f32 / 32768.0)
+            .collect();
+
+        // Twice: switching engines and back recreates it in the same process
+        for _ in 0..2 {
+            let mut engine = ParakeetEngine::load(&model_dir).expect("model should load");
+            engine.push_audio(&samples);
+            engine.flush();
+
+            match engine.poll() {
+                Some(SttEvent::Final(text)) => {
+                    eprintln!("transcript: {}", text);
+                    assert!(!text.is_empty(), "transcript is empty");
+                }
+                other => panic!("expected a transcript, got {:?}", other),
+            }
+        }
     }
 }
