@@ -66,7 +66,7 @@ export function SettingsPage({ audioDevice, setAudioDevice }: SettingsPageProps)
           value={lang}
           onChange={(e) => setLang(e.target.value as AppLang)}
         >
-          <option value="fr">Francais</option>
+          <option value="fr">Français</option>
           <option value="en">English</option>
         </select>
       </div>
