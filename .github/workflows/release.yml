@@ -52,13 +52,8 @@ jobs:
         uses: pnpm/action-setup@v4
 
       - name: Install Rust
-        # Pinned: Rust 1.100 changed Cargo's build directory layout, and the
-        # build script of ort-sys 2.0.0-rc.13 still relies on the old one to
-        # copy DirectML.dll, which breaks the Windows build. Unpin once ort is
-        # upgraded.
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.98.1"
           targets: ${{ matrix.rust-targets }}
 
       - name: Install frontend dependencies
