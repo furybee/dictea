@@ -25,10 +25,10 @@ export const PAGE_GLOW_COLORS: Record<Page, string> = {
 
 export const OUTPUT_LANGUAGES: { code: string; labelKey?: TranslationKey; label?: string }[] = [
   { code: "auto", labelKey: "lang_auto" },
-  { code: "fr", label: "Francais" },
+  { code: "fr", label: "Français" },
   { code: "en", label: "English" },
-  { code: "es", label: "Espanol" },
+  { code: "es", label: "Español" },
   { code: "de", label: "Deutsch" },
   { code: "it", label: "Italiano" },
-  { code: "pt", label: "Portugues" },
+  { code: "pt", label: "Português" },
 ];
